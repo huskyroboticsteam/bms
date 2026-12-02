@@ -47,11 +47,15 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     Core/Src/bms_rdwr.c
     Core/Src/bms_init.c
+
+    Drivers/CAN26/CANPacket.c
+    Drivers/CAN26/Ports/PortSTM32g4xx.c
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
+    Drivers/CAN26
 )
 
 # Add project symbols (macros)

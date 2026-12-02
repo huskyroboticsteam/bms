@@ -1,0 +1,3 @@
+[submodule "Drivers/CAN26"]
+	path = Drivers/CAN26
+	url = https://github.com/huskyroboticsteam/can26.git
