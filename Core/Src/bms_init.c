@@ -64,6 +64,15 @@ static HAL_StatusTypeDef Config_OC_Threshold(I2C_HandleTypeDef* hi2c) {
   return Write_Uint16(hi2c, DSGOC_LIM_REG, cfg);
 }
 
+static HAL_StatusTypeDef Config_OC_Deglitch(I2C_HandleTypeDef* hi2c) {
+  uint16_t cfg = 0;
+
+  cfg |= 1UL << 6;  // OC1_DCHG_DGL_RNG: 1
+  cfg |= 0b101000;  // OC1_DCHG_DGL: 1600 ms
+
+  return Write_Uint16(hi2c, DSGOC_DEG_REG, cfg);
+}
+
 HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   HAL_StatusTypeDef ret;
 
@@ -83,6 +92,9 @@ HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   if (ret != HAL_OK) return ret;
 
   ret = Config_OC_Threshold(hi2c);
+  if (ret != HAL_OK) return ret;
+
+  ret = Config_OC_Deglitch(hi2c);
   if (ret != HAL_OK) return ret;
   
   
