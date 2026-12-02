@@ -73,6 +73,17 @@ static HAL_StatusTypeDef Config_OC_Deglitch(I2C_HandleTypeDef* hi2c) {
   return Write_Uint16(hi2c, DSGOC_DEG_REG, cfg);
 }
 
+static HAL_StatusTypeDef Enable_OC(I2C_HandleTypeDef* hi2c) {
+  uint16_t cfg = 0;
+
+  cfg |= 1UL << 6;  // OC1_DCHG_FAULT_EN: OC1 faults
+  cfg |= 1UL << 3;  // OC1_DCHG_INT_EN
+  cfg |= 1UL;       // OC1_DCHG_EN_CTRL: OC1 monitoring
+
+  return Write_Uint16(hi2c, OCFT_CTRL_REG, cfg);
+}
+
+
 HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   HAL_StatusTypeDef ret;
 
@@ -97,7 +108,9 @@ HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   ret = Config_OC_Deglitch(hi2c);
   if (ret != HAL_OK) return ret;
   
-  
+  ret = Config_OC(hi2c);
+  if (ret != HAL_OK) return ret;
+
 
 
   
