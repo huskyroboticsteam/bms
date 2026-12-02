@@ -123,7 +123,7 @@ int main(void)
     .peripheralDomain = 0,
     .deviceUUID       = 0x01,
   };
-  if (CANInit(hfdcan1, CANDevice_t *this_device) != HAL_OK)
+  if (CANInit(&hfdcan1, &this_device) != HAL_OK)
     Error_Handler();
 
 
@@ -178,10 +178,10 @@ int main(void)
 
     // Send current stats
     CANDevice_t jetson = {
-      .deviceUUID = CAN_UUID_JETSON;
+      .deviceUUID = CAN_UUID_JETSON
     };
     CANPacket_t stats_packet = CANPowerPacket_PowerStatus(this_device, jetson, cell_v_avg, 0, 0, 0);
-    CANSend(hfdcan1, &stats_packet)
+    CANSend(&hfdcan1, &stats_packet);
 
     // Wait 10ms before repeating. Keep the total delay significantly lower than watchdog timeout.
     HAL_Delay(10);
