@@ -18,6 +18,7 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include <stdint.h>
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -27,6 +28,7 @@
 #include "bms_types.h"
 #include "bms_rdwr.h"
 #include "bms_init.h"
+#include "CAN26.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -47,6 +49,8 @@
 /* Private variables ---------------------------------------------------------*/
 
 COM_InitTypeDef BspCOMInit;
+FDCAN_HandleTypeDef hfdcan1;
+
 I2C_HandleTypeDef hi2c1;
 
 /* USER CODE BEGIN PV */
@@ -75,6 +79,7 @@ HAL_StatusTypeDef last_fault_read_status = HAL_ERROR;
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_I2C1_Init(void);
+static void MX_FDCAN1_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -114,15 +119,24 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_I2C1_Init();
+  MX_FDCAN1_Init();
   /* USER CODE BEGIN 2 */
 
   // Initialize the BMS IC
-  HAL_StatusTypeDef init_status = BMS_Init(&hi2c1);
+  if (BMS_Init(&hi2c1) != HAL_OK)
+    Error_Handler();
 
-  if (init_status != HAL_OK) {
-      // Handle initialization error
-      Error_Handler();
-  }
+  // TODO: configure
+  CANDevice_t this_device = {
+    .powerDomain      = 1,
+    .motorDomain      = 0,
+    .peripheralDomain = 0,
+    .deviceUUID       = 0x01,
+  };
+  if (CANInit(&hfdcan1, &this_device) != HAL_OK)
+    Error_Handler();
+
+
   /* USER CODE END 2 */
 
   /* Initialize led */
@@ -204,8 +218,21 @@ int main(void)
       printf("\r\n");
     }
 
-    // Wait 50ms before repeating. Keep this much lower than watchdog timeout.
-    HAL_Delay(50);
+    // Compute the average of the cell voltages
+    uint32_t sum_mV = 0;
+    for (uint8_t i = 0; i < 6; i++)
+      sum_mV += cell_voltages_mV[i];
+    float cell_v_avg = (float) sum_mV / (6000.0f);
+
+    // Send current stats
+    CANDevice_t jetson = {
+      .deviceUUID = CAN_UUID_JETSON
+    };
+    CANPacket_t stats_packet = CANPowerPacket_PowerStatus(this_device, jetson, cell_v_avg, 0, 0, 0);
+    CANSend(&hfdcan1, &stats_packet);
+
+    // Wait 10ms before repeating. Keep the total delay significantly lower than watchdog timeout.
+    HAL_Delay(10);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -258,6 +285,49 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+}
+
+/**
+  * @brief FDCAN1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_FDCAN1_Init(void)
+{
+
+  /* USER CODE BEGIN FDCAN1_Init 0 */
+
+  /* USER CODE END FDCAN1_Init 0 */
+
+  /* USER CODE BEGIN FDCAN1_Init 1 */
+
+  /* USER CODE END FDCAN1_Init 1 */
+  hfdcan1.Instance = FDCAN1;
+  hfdcan1.Init.ClockDivider = FDCAN_CLOCK_DIV1;
+  hfdcan1.Init.FrameFormat = FDCAN_FRAME_CLASSIC;
+  hfdcan1.Init.Mode = FDCAN_MODE_NORMAL;
+  hfdcan1.Init.AutoRetransmission = DISABLE;
+  hfdcan1.Init.TransmitPause = DISABLE;
+  hfdcan1.Init.ProtocolException = DISABLE;
+  hfdcan1.Init.NominalPrescaler = 16;
+  hfdcan1.Init.NominalSyncJumpWidth = 1;
+  hfdcan1.Init.NominalTimeSeg1 = 1;
+  hfdcan1.Init.NominalTimeSeg2 = 1;
+  hfdcan1.Init.DataPrescaler = 1;
+  hfdcan1.Init.DataSyncJumpWidth = 1;
+  hfdcan1.Init.DataTimeSeg1 = 1;
+  hfdcan1.Init.DataTimeSeg2 = 1;
+  hfdcan1.Init.StdFiltersNbr = 0;
+  hfdcan1.Init.ExtFiltersNbr = 0;
+  hfdcan1.Init.TxFifoQueueMode = FDCAN_TX_FIFO_OPERATION;
+  if (HAL_FDCAN_Init(&hfdcan1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN FDCAN1_Init 2 */
+
+  /* USER CODE END FDCAN1_Init 2 */
+
 }
 
 /**
