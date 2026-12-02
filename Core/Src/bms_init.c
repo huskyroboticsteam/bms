@@ -54,6 +54,16 @@ static HAL_StatusTypeDef Enable_UV(I2C_HandleTypeDef* hi2c) {
   return Write_Uint16(hi2c, CELLFT_CTRL, cfg);
 }
 
+// Sets the overcurrent threshold to 100 A
+static HAL_StatusTypeDef Config_OC_Threshold(I2C_HandleTypeDef* hi2c) {
+  uint16_t cfg = 0;
+
+  cfg |= 1UL << 5; // OC1_DCHG_RNG: 3x
+  cfg |= 0b1101;   // OC1_DCHG_LIM: 0b1101 * 7.5 + 7.5 ≈ 100 mV -> 100 A
+
+  return Write_Uint16(hi2c, DSGOC_LIM_REG, cfg);
+}
+
 HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   HAL_StatusTypeDef ret;
 
@@ -70,6 +80,9 @@ HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   if (ret != HAL_OK) return ret;
   
   ret = Enable_UV(hi2c);
+  if (ret != HAL_OK) return ret;
+
+  ret = Config_OC_Threshold(hi2c);
   if (ret != HAL_OK) return ret;
   
   
