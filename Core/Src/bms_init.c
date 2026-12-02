@@ -64,6 +64,7 @@ static HAL_StatusTypeDef Config_OC_Threshold(I2C_HandleTypeDef* hi2c) {
   return Write_Uint16(hi2c, DSGOC_LIM_REG, cfg);
 }
 
+// Sets overcurrent deglitch threshold to 1600 ms
 static HAL_StatusTypeDef Config_OC_Deglitch(I2C_HandleTypeDef* hi2c) {
   uint16_t cfg = 0;
 
@@ -81,6 +82,17 @@ static HAL_StatusTypeDef Enable_OC(I2C_HandleTypeDef* hi2c) {
   cfg |= 1UL;       // OC1_DCHG_EN_CTRL: OC1 monitoring
 
   return Write_Uint16(hi2c, OCFT_CTRL_REG, cfg);
+}
+
+// Sets the short-circuit threshold to 200 A with 15 ms deglitch period
+static HAL_StatusTypeDef Config_SC(I2C_HandleTypeDef* hi2c) {
+  uint16_t cfg = 0;
+
+  cfg |= 0b1001011 << 8;  // SC_DCHG_DG: 15 ms deglitch
+  cfg |= 1UL << 5;        // SC_DCHG_RNG: 3x range
+  cfg |= 0b01011;         // SC_DCHG_LIM: 200 A short-circuit threshold
+
+  return Write_Uint16(hi2c, DSGSC_CFG_REG, cfg);
 }
 
 
@@ -109,6 +121,9 @@ HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   if (ret != HAL_OK) return ret;
   
   ret = Config_OC(hi2c);
+  if (ret != HAL_OK) return ret;
+
+  ret = Config_SC(hi2c);
   if (ret != HAL_OK) return ret;
 
 
