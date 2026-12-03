@@ -4,6 +4,7 @@
 #include "bms_init.h"
 #include "bms_rdwr.h"
 #include "bms_regs.h"
+#include "stm32g4xx_hal_i2c.h"
 
 static HAL_StatusTypeDef Config_Cell_Count(I2C_HandleTypeDef* hi2c) {
   return Write_Uint16(hi2c, CELLS_CTRL_REG, 0x0005);
@@ -32,7 +33,9 @@ static HAL_StatusTypeDef Config_UV_Threshold(I2C_HandleTypeDef* hi2c) {
 
 static HAL_StatusTypeDef Config_UV_Hysteresis(I2C_HandleTypeDef* hi2c) {
   uint16_t cfg = 0;
+
   cfg |= 0x8 << 4;  // UV hysteresis: 156 mV
+
   return Write_Uint16(hi2c, CELL_HYST, cfg);
 }
 
@@ -95,6 +98,16 @@ static HAL_StatusTypeDef Config_SC(I2C_HandleTypeDef* hi2c) {
   return Write_Uint16(hi2c, DSGSC_CFG_REG, cfg);
 }
 
+static HAL_StatusTypeDef Enable_SC(I2C_HandleTypeDef* hi2c) {
+  uint16_t cfg = 0;
+
+  cfg |= 1UL << 4;  // SC_DCHG_FAULT_EN
+  cfg |= 1UL << 2;  // SC_DCHG_INT_EN 
+  cfg |= 1UL;       // SC_DCHG_EN_CTRL
+
+  return Write_Uint16(hi2c, SCFT_CTRL_REG, cfg);
+}
+
 
 HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   HAL_StatusTypeDef ret;
@@ -126,6 +139,8 @@ HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   ret = Config_SC(hi2c);
   if (ret != HAL_OK) return ret;
 
+  ret = Enable_SC(hi2c);
+  if (ret != HAL_OK) return ret;
 
 
   
