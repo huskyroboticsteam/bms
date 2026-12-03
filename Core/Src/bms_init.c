@@ -1,11 +1,7 @@
-#include "stm32g4xx_hal.h"
-
-#include <stdint.h>
 #include "bms_init.h"
 #include "bms_rdwr.h"
 #include "bms_regs.h"
-#include "stm32g4xx_hal_i2c.h"
-
+#include "stm32g4xx_hal.h"
 
 static HAL_StatusTypeDef Config_Cell_Count(I2C_HandleTypeDef* hi2c) {
   return Write_Uint16(hi2c, CELLS_CTRL_REG, 0x0005);
@@ -147,9 +143,8 @@ static HAL_StatusTypeDef Enable_Cell_V_Scans(I2C_HandleTypeDef* hi2c) {
   scan_config = (scan_config & 0x0B7F) | 0x0001;
 
   ret = Write_Uint16(hi2c, HR_SCAN0_REG, scan_config);
-  if (ret != HAL_OK) return ret;
+  return ret;
 }
-
 
 HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   HAL_StatusTypeDef ret;
@@ -175,7 +170,7 @@ HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   ret = Config_OC_Deglitch(hi2c);
   if (ret != HAL_OK) return ret;
   
-  ret = Config_OC(hi2c);
+  ret = Enable_OC(hi2c);
   if (ret != HAL_OK) return ret;
 
   ret = Config_SC(hi2c);
