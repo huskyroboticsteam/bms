@@ -41,10 +41,10 @@ static HAL_StatusTypeDef Config_UV_Hysteresis() {
 
 static HAL_StatusTypeDef Config_UV_Handling() {
   uint16_t cfg = 0;
-  
+
   cfg |= 1U << 7;    // automatic recovery for cell undervoltage
   cfg |= 0b01 << 4;  // keep defaults for recovery logic
-  
+
   return Write_Uint16(bms_i2c, FT0_CFG_REG, cfg);
 }
 
@@ -61,8 +61,8 @@ static HAL_StatusTypeDef Enable_UV() {
 static HAL_StatusTypeDef Config_OC_Threshold() {
   uint16_t cfg = 0;
 
-  cfg |= 1UL << 5; // OC1_DCHG_RNG: 3x
-  cfg |= 0b1101;   // OC1_DCHG_LIM: 0b1101 * 7.5 + 7.5 ≈ 100 mV -> 100 A
+  cfg |= 1UL << 5;  // OC1_DCHG_RNG: 3x
+  cfg |= 0b1101;    // OC1_DCHG_LIM: 0b1101 * 7.5 + 7.5 ≈ 100 mV -> 100 A
 
   return Write_Uint16(bms_i2c, DSGOC_LIM_REG, cfg);
 }
@@ -102,7 +102,7 @@ static HAL_StatusTypeDef Enable_SC() {
   uint16_t cfg = 0;
 
   cfg |= 1UL << 4;  // SC_DCHG_FAULT_EN
-  cfg |= 1UL << 2;  // SC_DCHG_INT_EN 
+  cfg |= 1UL << 2;  // SC_DCHG_INT_EN
   cfg |= 1UL;       // SC_DCHG_EN_CTRL
 
   return Write_Uint16(bms_i2c, SCFT_CTRL_REG, cfg);
@@ -152,8 +152,7 @@ static HAL_StatusTypeDef Enable_Cell_V_Scans() {
 HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* i2c_handle) {
   HAL_StatusTypeDef ret;
 
-  if (!i2c_handle)
-    return HAL_ERROR;
+  if (!i2c_handle) return HAL_ERROR;
   bms_i2c = i2c_handle;
 
   ret = Config_Cell_Count();
@@ -161,13 +160,13 @@ HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* i2c_handle) {
 
   ret = Config_UV_Threshold();
   if (ret != HAL_OK) return ret;
-  
+
   ret = Config_UV_Hysteresis();
   if (ret != HAL_OK) return ret;
-  
+
   ret = Config_UV_Handling();
   if (ret != HAL_OK) return ret;
-  
+
   ret = Enable_UV();
   if (ret != HAL_OK) return ret;
 
@@ -176,7 +175,7 @@ HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* i2c_handle) {
 
   ret = Config_OC_Deglitch();
   if (ret != HAL_OK) return ret;
-  
+
   ret = Enable_OC();
   if (ret != HAL_OK) return ret;
 
@@ -187,8 +186,8 @@ HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* i2c_handle) {
   if (ret != HAL_OK) return ret;
 
   ret = Enable_Interrupts();
-  if (ret != HAL_OK) return ret;  
-  
+  if (ret != HAL_OK) return ret;
+
   ret = Enable_Watchdog();
   if (ret != HAL_OK) return ret;
 
