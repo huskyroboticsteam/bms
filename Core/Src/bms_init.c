@@ -4,6 +4,7 @@
 #include "bms_init.h"
 #include "bms_rdwr.h"
 #include "bms_regs.h"
+#include "stm32g4xx_hal_i2c.h"
 
 
 static HAL_StatusTypeDef Config_Cell_Count(I2C_HandleTypeDef* hi2c) {
@@ -123,6 +124,32 @@ static HAL_StatusTypeDef Enable_Interrupts(I2C_HandleTypeDef* hi2c) {
   return Write_Uint16(hi2c, INT0_EN_REG, cfg);
 }
 
+static HAL_StatusTypeDef Enable_Mosfets(I2C_HandleTypeDef* hi2c) {
+  uint16_t cfg = 0;
+
+  cfg = 0b00;        //  internal logic controls mosfets
+  cfg |= 0b01 << 3;  // turn on mosfets
+
+  return Write_Uint16(hi2c, ACT_CFG_REG, cfg);
+}
+
+static HAL_StatusTypeDef Enable_Cell_V_Scans(I2C_HandleTypeDef* hi2c) {
+  uint16_t scan_config;
+
+  // Enable ADC scans for cells 1-6
+  HAL_StatusTypeDef ret = Write_Uint16(hi2c, HR_SCAN1_REG, 0x003F);
+  if (ret != HAL_OK) return ret;
+
+  // Enable cell voltage scanning
+  ret = Read_Uint16(hi2c, HR_SCAN0_REG, &scan_config);
+  if (ret != HAL_OK) return ret;
+
+  scan_config = (scan_config & 0x0B7F) | 0x0001;
+
+  ret = Write_Uint16(hi2c, HR_SCAN0_REG, scan_config);
+  if (ret != HAL_OK) return ret;
+}
+
 
 HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   HAL_StatusTypeDef ret;
@@ -163,19 +190,10 @@ HAL_StatusTypeDef BMS_Init(I2C_HandleTypeDef* hi2c) {
   ret = Enable_Watchdog(hi2c);
   if (ret != HAL_OK) return ret;
 
-
-
-
-  // Enable ADC scans for cells 1-6
-  ret = Write_Uint16(hi2c, HR_SCAN1_REG, 0x003F);
+  ret = Enable_Mosfets(hi2c);
   if (ret != HAL_OK) return ret;
 
-  // Enable cell voltage scanning
-  uint16_t scan_config;
-  ret = Read_Uint16(hi2c, HR_SCAN0_REG, &scan_config);
-  if (ret != HAL_OK) return ret;
-  scan_config = (scan_config & 0x0B7F) | 0x0001;
-  ret = Write_Uint16(hi2c, HR_SCAN0_REG, scan_config);
+  ret = Enable_Cell_V_Scans(hi2c);
   if (ret != HAL_OK) return ret;
 
   return HAL_OK;
