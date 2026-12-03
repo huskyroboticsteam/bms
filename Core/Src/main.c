@@ -171,7 +171,7 @@ int main(void)
   HAL_StatusTypeDef ret;
   uint32_t last_fault_poll_ms = HAL_GetTick();
 
-  // Temporary initial SoC for testing only
+  // Initialize SoC measurement timing
   last_soc_update_ms = HAL_GetTick();
 
   while (1) {
@@ -181,48 +181,44 @@ int main(void)
 
     uint32_t now_ms = HAL_GetTick();
 
-    // Read battery current approximately every 100ms
-    if (now_ms - last_soc_update_ms >= 100U) {
+    const bool report_due = now_ms - last_fault_poll_ms >= 1000U;
 
-        current_read_status =
-            Read_RD_ITOP(&hi2c1, &pack_current_mA);
+    if (report_due) {
+        last_fault_poll_ms = now_ms;
 
-        uint32_t sample_ms = HAL_GetTick();
-        uint32_t elapsed_ms = sample_ms - last_soc_update_ms;
+        // Fault diagnostics
+        last_fault_read_status = Read_FT_STS1(&hi2c1, &last_fault_flags);
 
-        if (current_read_status == HAL_OK) {
-
-            if (soc_initialized && previous_current_valid) {
-                SOC_Update(pack_current_mA, elapsed_ms);
-            }
-
-            battery_soc_percent = SOC_Get();
-            previous_current_valid = true;
-
+        if (last_fault_read_status != HAL_OK) {
+            printf("BMS: fault status read failed\r\n");
+        } else if (last_fault_flags.cell_uv) {
+            printf("BMS: cell undervoltage fault\r\n");
         } else {
-            previous_current_valid = false;
+            printf("BMS: no cell undervoltage fault reported\r\n");
         }
 
-        last_soc_update_ms = sample_ms;
-    }
+        // Current and SoC diagnostics
+        if (current_read_status == HAL_OK) {
+            printf("BMS: pack current (mA): %ld\r\n",
+                  (long)pack_current_mA);
 
-    const bool report_due = now_ms - last_fault_poll_ms >= 1000U;
-    if (report_due) {
-      last_fault_poll_ms = now_ms;
-      last_fault_read_status = Read_FT_STS1(&hi2c1, &last_fault_flags);
-      if (last_fault_read_status != HAL_OK) {
-        // Handle error reading fault flags
-        printf("BMS: fault status read failed\r\n");
-      } else if (last_fault_flags.cell_uv) {
-        printf("BMS: cell undervoltage fault\r\n");
-      } else {
-        printf("BMS: no cell undervoltage fault reported\r\n");
-      }
+            if (soc_initialized) {
+                printf("BMS: estimated SoC: %lu%%\r\n",
+                      (unsigned long)battery_soc_percent);
+            } else {
+                printf("BMS: SoC not initialized\r\n");
+            }
+        } else {
+            printf("BMS: current read failed\r\n");
+        }
     }
 
     last_scan_status = BMS_ScanCellVoltages(&hi2c1, 100);
     if (last_scan_status != HAL_OK) {
       scan_failure_count++;
+
+      current_read_status = last_scan_status;
+      previous_current_valid = false;
 
       if (report_due) {
         printf("BMS: cell voltage scan failed\r\n");
@@ -235,6 +231,29 @@ int main(void)
       HAL_Delay(50);
       continue;
     }
+
+    // Read fresh pack current after a successful ADC scan
+    current_read_status =
+        Read_RD_ITOP(&hi2c1, &pack_current_mA);
+
+    uint32_t sample_ms = HAL_GetTick();
+    uint32_t elapsed_ms = sample_ms - last_soc_update_ms;
+
+    if (current_read_status == HAL_OK) {
+        if (soc_initialized &&
+            previous_current_valid &&
+            elapsed_ms <= 500U) {
+
+            SOC_Update(pack_current_mA, elapsed_ms);
+        }
+
+        battery_soc_percent = SOC_Get();
+        previous_current_valid = true;
+    } else {
+        previous_current_valid = false;
+    }
+
+    last_soc_update_ms = sample_ms;
 
     // Read all six cell voltages
     for (uint8_t cell = 1; cell <= 6; cell++) {
@@ -309,7 +328,7 @@ int main(void)
     };
     if (soc_initialized && all_cells_valid &&
         current_read_status == HAL_OK) {
-          
+
         float pack_current_A = pack_current_mA / 1000.0f;
         float soc_normalized = battery_soc_percent / 100.0f;
 

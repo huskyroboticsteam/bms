@@ -143,7 +143,10 @@ static HAL_StatusTypeDef Enable_Cell_V_Scans() {
   ret = Read_Uint16(bms_i2c, HR_SCAN0_REG, &scan_config);
   if (ret != HAL_OK) return ret;
 
-  scan_config = (scan_config & 0x0B7F) | 0x0001;
+  scan_config = (scan_config & 0x0B7F)
+              | (1U << 9)
+              | (1U << 1)
+              | (1U << 0);
 
   ret = Write_Uint16(bms_i2c, HR_SCAN0_REG, scan_config);
   return ret;

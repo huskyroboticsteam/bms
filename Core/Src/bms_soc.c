@@ -1,7 +1,8 @@
 #include "bms_soc.h"
 
-static float soc_percent;
+static double soc_percent;
 
+// Initialize the battery state of charge
 void SOC_Init(float initial_soc) {
     if (initial_soc > 100.0f) {
         initial_soc = 100.0f;
@@ -12,25 +13,29 @@ void SOC_Init(float initial_soc) {
     soc_percent = initial_soc;
 }
 
+// Update SoC using coulomb counting
 void SOC_Update(int32_t discharge_current_mA,
                 uint32_t elapsed_ms) {
-    float charge_used_mAh =
-        ((float)discharge_current_mA * elapsed_ms)
-        / 3600000.0f;
+
+    double charge_used_mAh =
+        ((double)discharge_current_mA * elapsed_ms)
+        / 3600000.0;
 
     soc_percent -=
         (charge_used_mAh / BATTERY_CAPACITY_MAH)
-        * 100.0f;
+        * 100.0;
 
-    if (soc_percent > 100.0f) {
-        soc_percent = 100.0f;
-    } else if (soc_percent < 0.0f) {
-        soc_percent = 0.0f;
+    // Keep SoC between 0% and 100%
+    if (soc_percent > 100.0) {
+        soc_percent = 100.0;
+    } else if (soc_percent < 0.0) {
+        soc_percent = 0.0;
     }
 }
 
+// Return the current estimated SoC
 float SOC_Get(void) {
-    return soc_percent;
+    return (float)soc_percent;
 }
 
 // Approximate LiPo resting-voltage lookup table
@@ -44,6 +49,7 @@ static const float soc_table[] = {
     50.0f, 60.0f, 75.0f, 90.0f, 100.0f
 };
 
+// Estimate initial SoC using linear interpolation
 float SOC_EstimateFromVoltage(uint32_t voltage_mV) {
     const uint32_t count =
         sizeof(voltage_table) / sizeof(voltage_table[0]);
