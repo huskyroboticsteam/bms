@@ -17,7 +17,7 @@ HAL_StatusTypeDef Read_OC_SC_Faults(I2C_HandleTypeDef* hi2c, bool* over_current,
 // Write to FT_CLR to reset over-current (OC1) and short-circuit faults.
 HAL_StatusTypeDef Clear_OC_SC_Faults(I2C_HandleTypeDef* hi2c);
 
-// Read RD_ITOP register. Outputs the battery pack current in mA.
+// Read RD_ITOP register. Outputs the battery pack current in mA from the last ADC scan.
 HAL_StatusTypeDef Read_Pack_Current(I2C_HandleTypeDef* hi2c, int32_t* current_mA);
 
 // Start a high-resolution voltage scan and poll for completion.

@@ -64,6 +64,11 @@ static CANDevice_t this_device = {
     .deviceUUID = 0x20,
 };
 
+// Jetson CAN device ID
+static CANDevice_t jetson = {
+    .deviceUUID = CAN_UUID_JETSON,
+};
+
 bool soc_initialized = false;
 
 // Stores the measured cell voltages in millivolts
@@ -73,8 +78,6 @@ uint32_t cell_voltages_mV[6];
 HAL_StatusTypeDef voltage_status[6];
 
 HAL_StatusTypeDef last_scan_status;
-uint32_t scan_failure_count;
-uint32_t cell_read_failure_count[6];
 
 // State of charge measurements
 int32_t pack_current_mA;
@@ -134,12 +137,16 @@ int main(void)
   /* USER CODE BEGIN 2 */
 
   // Initialize and configure BMS IC
-  if (BMS_Init(&hi2c1) != HAL_OK)
+  if (BMS_Init(&hi2c1) != HAL_OK){
+    printf("Failed to initialize BMS");
     Error_Handler();
+  }
 
   // Initialize CAN
-  if (CANInit(&hfdcan1, &this_device) != HAL_OK)
+  if (CANInit(&hfdcan1, &this_device) != HAL_OK){
+    printf("Failed to initialize CAN");
     Error_Handler();
+  }
 
   /* USER CODE END 2 */
 
@@ -155,9 +162,11 @@ int main(void)
   {
     // Reset watchdog timer
     ret = WDT_Reset(&hi2c1);
-    if (ret != HAL_OK) Error_Handler();
+    if (ret != HAL_OK) {
+      printf("Failed to reset watchdog");
+    }
 
-    // Poll for and handle over-current and short-circuit faults
+    // Check for and handle over-current and short-circuit faults
     OC_SC_Handler(&hi2c1);
 
     uint32_t now_ms = HAL_GetTick();
@@ -167,12 +176,10 @@ int main(void)
 
         // Current and SoC diagnostics
         if (current_read_status == HAL_OK) {
-            printf("BMS: pack current (mA): %ld\r\n",
-                  (long)pack_current_mA);
+            printf("BMS: pack current (mA): %ld\r\n", (long) pack_current_mA);
 
             if (soc_initialized) {
-                printf("BMS: estimated SoC: %lu%%\r\n",
-                      (unsigned long)battery_soc_percent);
+                printf("BMS: estimated SoC: %lu%%\r\n", (unsigned long)battery_soc_percent);
             } else {
                 printf("BMS: SoC not initialized\r\n");
             }
@@ -183,8 +190,6 @@ int main(void)
 
     last_scan_status = BMS_ScanCellVoltages(&hi2c1, 100);
     if (last_scan_status != HAL_OK) {
-      scan_failure_count++;
-
       current_read_status = last_scan_status;
       previous_current_valid = false;
 
@@ -226,9 +231,7 @@ int main(void)
     // Read all six cell voltages
     for (uint8_t cell = 1; cell <= 6; cell++) {
       voltage_status[cell - 1] = Read_CellVoltage(&hi2c1, cell, &cell_voltages_mV[cell - 1]);
-      // TODO: error handling
       if (voltage_status[cell - 1] != HAL_OK) {
-        cell_read_failure_count[cell - 1]++;
       }
     }
 
@@ -262,7 +265,6 @@ int main(void)
 
     // Check that all six cell voltage readings are valid
     bool all_cells_valid = true;
-
     for (uint8_t i = 0; i < 6; i++) {
         if (voltage_status[i] != HAL_OK ||
             cell_voltages_mV[i] < 3000U ||
@@ -290,10 +292,7 @@ int main(void)
         previous_current_valid = false;
     }
 
-    // Send current stats
-    CANDevice_t jetson = {
-      .deviceUUID = CAN_UUID_JETSON
-    };
+    // Send stats
     if (soc_initialized && all_cells_valid &&
         current_read_status == HAL_OK) {
 

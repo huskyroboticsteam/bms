@@ -171,6 +171,3 @@
 #define CELLFT_CTRL 0x35  // enables monitoring and fault protection for cell OV and UV
 
 #define IC_ADDRESS 0x01
-
-// TODO: Current sense resistor value (mOhm)
-#define RSENSE 1

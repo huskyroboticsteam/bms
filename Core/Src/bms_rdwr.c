@@ -6,7 +6,6 @@
 #include "bms_rdwr.h"
 #include "bms_regs.h"
 
-// Read a 16-bit value from BMS IC
 HAL_StatusTypeDef Read_Uint16(I2C_HandleTypeDef* hi2c, uint16_t reg_addr, uint16_t* out) {
   uint8_t data[2];
   HAL_StatusTypeDef ret = HAL_I2C_Mem_Read(hi2c, IC_ADDRESS << 1, reg_addr, I2C_MEMADD_SIZE_8BIT, data, 2, 100);
@@ -16,7 +15,6 @@ HAL_StatusTypeDef Read_Uint16(I2C_HandleTypeDef* hi2c, uint16_t reg_addr, uint16
   return HAL_OK;
 }
 
-// Write a 16-bit register
 HAL_StatusTypeDef Write_Uint16(I2C_HandleTypeDef* hi2c, uint16_t reg_addr, uint16_t value) {
   // Stores the two bytes to be transmitted
   uint8_t data[2];
@@ -52,18 +50,17 @@ HAL_StatusTypeDef Clear_OC_SC_Faults(I2C_HandleTypeDef* hi2c) {
   return Write_Uint16(hi2c, FT_CLR_REG, cfg);
 }
 
-// Read RD_ITOP for the live pack current (mA)
 HAL_StatusTypeDef Read_Pack_Current(I2C_HandleTypeDef* hi2c, int32_t* current_mA) {
   uint16_t raw;
   HAL_StatusTypeDef ret = Read_Uint16(hi2c, RD_ITOP_REG, &raw);
   if (ret != HAL_OK) return ret;
 
   int16_t data = (int16_t)raw;
-  *current_mA = (int32_t)(((int64_t)data * 100000) / 32768 / RSENSE);
+  *current_mA = (int32_t)(((int64_t)data * 100000) / 32768);
 
   return HAL_OK;
 }
-// Start one high-resolution scan and wait for the selected channels.
+
 HAL_StatusTypeDef BMS_ScanCellVoltages(I2C_HandleTypeDef* hi2c, uint32_t timeout_ms) {
   const uint16_t scan_go = 1U << 0;
   const uint16_t scan_done = 1U << 1;
@@ -86,7 +83,6 @@ HAL_StatusTypeDef BMS_ScanCellVoltages(I2C_HandleTypeDef* hi2c, uint32_t timeout
   return HAL_TIMEOUT;
 }
 
-// Read an individual cell voltage (1-6) in millivolts
 HAL_StatusTypeDef Read_CellVoltage(I2C_HandleTypeDef* hi2c, uint8_t cell, uint32_t* voltage_mV) {
   // Check that the cell number is valid for a 6S battery
   if (cell < 1 || cell > 6) return HAL_ERROR;

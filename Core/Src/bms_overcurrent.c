@@ -20,7 +20,7 @@ void OC_SC_Handler(I2C_HandleTypeDef* hi2c) {
   uint32_t now = HAL_GetTick();
 
   if (!waiting) {
-    // check for a new fault
+    // no active fault, so check for a new fault
     bool over_current, short_circuit;
     if (Read_OC_SC_Faults(hi2c, &over_current, &short_circuit) != HAL_OK) {
       printf("Failed to read FT_STS1\r\n");
@@ -33,14 +33,14 @@ void OC_SC_Handler(I2C_HandleTypeDef* hi2c) {
         printf("Too many OC recoveries\r\n");
         return;
       }
+      // start waiting to recover from a new fault
       waiting = true;
       last_event = now;
     } else if (attempts > 0 && now - last_event >= HEALTHY_MS) {
       attempts = 0;  // stable long enough, reset attempt counter
     }
   } else if (now - last_event >= backoff_ms[attempts]) {
-    // clear faults to attempt recovery
-    Clear_OC_SC_Faults(hi2c);
+    Clear_OC_SC_Faults(hi2c);  // clear faults and attempt recovery
 
     attempts++;
     waiting = false;
