@@ -45,16 +45,24 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
+    Core/Src/bms_rdwr.c
+    Core/Src/bms_init.c
+    Core/Src/bms_soc.c
+
+    Drivers/CAN26/CANPacket.c
+    Drivers/CAN26/Ports/PortSTM32g4xx.c
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
+    Drivers/CAN26
 )
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
+    CHIP_TYPE=CHIP_TYPE_STM32_G4XX
 )
 
 # Remove wrong libob.a library dependency when using cpp files
