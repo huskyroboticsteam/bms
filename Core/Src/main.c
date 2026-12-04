@@ -22,14 +22,16 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
-#include <stdio.h>
 #include <stdbool.h>
-#include "bms_regs.h"
-#include "bms_types.h"
-#include "bms_rdwr.h"
-#include "bms_init.h"
+#include <stdint.h>
+#include <stdio.h>
 #include "CAN26.h"
+#include "bms_init.h"
+#include "bms_overcurrent.h"
+#include "bms_rdwr.h"
+#include "bms_regs.h"
 #include "bms_soc.h"
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -53,11 +55,16 @@ FDCAN_HandleTypeDef hfdcan1;
 I2C_HandleTypeDef hi2c1;
 
 /* USER CODE BEGIN PV */
-bool soc_initialized = false;
 
-// I2C RX and TX buffers
-uint8_t rx_buf[100];
-uint8_t tx_buf[100];
+// This board's CAN device ID
+static CANDevice_t this_device = {
+    .powerDomain = 1,
+    .motorDomain = 0,
+    .peripheralDomain = 0,
+    .deviceUUID = 0x20,
+};
+
+bool soc_initialized = false;
 
 // Stores the measured cell voltages in millivolts
 uint32_t cell_voltages_mV[6];
@@ -68,10 +75,6 @@ HAL_StatusTypeDef voltage_status[6];
 HAL_StatusTypeDef last_scan_status;
 uint32_t scan_failure_count;
 uint32_t cell_read_failure_count[6];
-
-// Stores the last read fault flags and the status of the read operation
-FT_STS1_faults last_fault_flags;
-HAL_StatusTypeDef last_fault_read_status = HAL_ERROR;
 
 // State of charge measurements
 int32_t pack_current_mA;
@@ -134,27 +137,18 @@ int main(void)
   if (BMS_Init(&hi2c1) != HAL_OK)
     Error_Handler();
 
-  // Set this board's CAN device ID
-  CANDevice_t this_device = {
-    .powerDomain      = 1,
-    .motorDomain      = 0,
-    .peripheralDomain = 0,
-    .deviceUUID       = 0x20,
-  };
-
   // Initialize CAN
   if (CANInit(&hfdcan1, &this_device) != HAL_OK)
     Error_Handler();
-
 
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   HAL_StatusTypeDef ret;
-  uint32_t last_fault_poll_ms = HAL_GetTick();
 
-  // Initialize SoC measurement timing
+  // Initialize timing
+  uint32_t last_report_ms = HAL_GetTick();
   last_soc_update_ms = HAL_GetTick();
 
   while (1)
@@ -163,23 +157,13 @@ int main(void)
     ret = WDT_Reset(&hi2c1);
     if (ret != HAL_OK) Error_Handler();
 
+    // Poll for and handle over-current and short-circuit faults
+    OC_SC_Handler(&hi2c1);
+
     uint32_t now_ms = HAL_GetTick();
-
-    const bool report_due = now_ms - last_fault_poll_ms >= 1000U;
-
+    const bool report_due = now_ms - last_report_ms >= 1000U;
     if (report_due) {
-        last_fault_poll_ms = now_ms;
-
-        // Fault diagnostics
-        last_fault_read_status = Read_FT_STS1(&hi2c1, &last_fault_flags);
-
-        if (last_fault_read_status != HAL_OK) {
-            printf("BMS: fault status read failed\r\n");
-        } else if (last_fault_flags.cell_uv) {
-            printf("BMS: cell undervoltage fault\r\n");
-        } else {
-            printf("BMS: no cell undervoltage fault reported\r\n");
-        }
+        last_report_ms = now_ms;
 
         // Current and SoC diagnostics
         if (current_read_status == HAL_OK) {
@@ -218,7 +202,7 @@ int main(void)
 
     // Read fresh pack current after a successful ADC scan
     current_read_status =
-        Read_RD_ITOP(&hi2c1, &pack_current_mA);
+        Read_Pack_Current(&hi2c1, &pack_current_mA);
 
     uint32_t sample_ms = HAL_GetTick();
     uint32_t elapsed_ms = sample_ms - last_soc_update_ms;

@@ -2,11 +2,9 @@
 #include <stdint.h>
 
 #include "stm32g4xx_hal.h"
-#include "stm32g4xx_hal_def.h"
 
 #include "bms_rdwr.h"
 #include "bms_regs.h"
-#include "bms_types.h"
 
 // Read a 16-bit value from BMS IC
 HAL_StatusTypeDef Read_Uint16(I2C_HandleTypeDef* hi2c, uint16_t reg_addr, uint16_t* out) {
@@ -30,32 +28,40 @@ HAL_StatusTypeDef Write_Uint16(I2C_HandleTypeDef* hi2c, uint16_t reg_addr, uint1
 
   // Write the two bytes through I2C
   HAL_StatusTypeDef ret = HAL_I2C_Mem_Write(hi2c, IC_ADDRESS << 1, reg_addr, I2C_MEMADD_SIZE_8BIT, data, 2, 100);
-
-  // Return the I2C write status
   return ret;
 }
 
-HAL_StatusTypeDef Read_FT_STS1(I2C_HandleTypeDef* hi2c, FT_STS1_faults* faults) {
-  union {
-    uint16_t raw;
-    FT_STS1_faults faults;
-  } bits_union;
+HAL_StatusTypeDef Read_OC_SC_Faults(I2C_HandleTypeDef* hi2c, bool* over_current, bool* short_circuit) {
+  uint16_t data;
 
-  HAL_StatusTypeDef ret = Read_Uint16(hi2c, FT_STS1_REG, &bits_union.raw);
+  HAL_StatusTypeDef ret = Read_Uint16(hi2c, FT_STS1_REG, &data);
   if (ret != HAL_OK) return ret;
 
-  *faults = bits_union.faults;
+  *short_circuit = data & (1U << 13);
+  *over_current = data & (1U << 10);
+
   return HAL_OK;
 }
 
-HAL_StatusTypeDef Read_RD_ITOP(I2C_HandleTypeDef* hi2c, int32_t* current_mA) {
+HAL_StatusTypeDef Clear_OC_SC_Faults(I2C_HandleTypeDef* hi2c) {
+  uint16_t cfg = 0;
+
+  cfg |= 1U << 13;  // clear discharge SC fault
+  cfg |= 1U << 10;  // clear discharge OC1 fault
+
+  return Write_Uint16(hi2c, FT_CLR_REG, cfg);
+}
+
+// Read RD_ITOP for the live pack current (mA)
+HAL_StatusTypeDef Read_Pack_Current(I2C_HandleTypeDef* hi2c, int32_t* current_mA) {
   uint16_t raw;
   HAL_StatusTypeDef ret = Read_Uint16(hi2c, RD_ITOP_REG, &raw);
   if (ret != HAL_OK) return ret;
 
   int16_t data = (int16_t)raw;
   *current_mA = (int32_t)(((int64_t)data * 100000) / 32768 / RSENSE);
-  return ret;
+
+  return HAL_OK;
 }
 // Start one high-resolution scan and wait for the selected channels.
 HAL_StatusTypeDef BMS_ScanCellVoltages(I2C_HandleTypeDef* hi2c, uint32_t timeout_ms) {

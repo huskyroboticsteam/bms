@@ -48,6 +48,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/bms_rdwr.c
     Core/Src/bms_init.c
     Core/Src/bms_soc.c
+    Core/Src/bms_overcurrent.c
 
     Drivers/CAN26/CANPacket.c
     Drivers/CAN26/Ports/PortSTM32g4xx.c
