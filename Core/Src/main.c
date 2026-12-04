@@ -1,27 +1,36 @@
 /* USER CODE BEGIN Header */
 /**
-  ******************************************************************************
-  * @file           : main.c
-  * @brief          : Main program body
-  ******************************************************************************
-  * @attention
-  *
-  * Copyright (c) 2026 STMicroelectronics.
-  * All rights reserved.
-  *
-  * This software is licensed under terms that can be found in the LICENSE file
-  * in the root directory of this software component.
-  * If no LICENSE file comes with this software, it is provided AS-IS.
-  *
-  ******************************************************************************
-  */
+ ******************************************************************************
+ * @file           : main.c
+ * @brief          : Main program body
+ ******************************************************************************
+ * @attention
+ *
+ * Copyright (c) 2026 STMicroelectronics.
+ * All rights reserved.
+ *
+ * This software is licensed under terms that can be found in the LICENSE file
+ * in the root directory of this software component.
+ * If no LICENSE file comes with this software, it is provided AS-IS.
+ *
+ ******************************************************************************
+ */
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include <stdint.h>
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
+#include <stdio.h>
+#include <stdbool.h>
+#include "bms_regs.h"
+#include "bms_types.h"
+#include "bms_rdwr.h"
+#include "bms_init.h"
+#include "CAN26.h"
+#include "bms_soc.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -45,6 +54,33 @@ FDCAN_HandleTypeDef hfdcan1;
 I2C_HandleTypeDef hi2c1;
 
 /* USER CODE BEGIN PV */
+bool soc_initialized = false;
+
+// I2C RX and TX buffers
+uint8_t rx_buf[100];
+uint8_t tx_buf[100];
+
+// Stores the measured cell voltages in millivolts
+uint32_t cell_voltages_mV[6];
+
+// Stores the I2C read status
+HAL_StatusTypeDef voltage_status[6];
+
+HAL_StatusTypeDef last_scan_status;
+uint32_t scan_failure_count;
+uint32_t cell_read_failure_count[6];
+
+// Stores the last read fault flags and the status of the read operation
+FT_STS1_faults last_fault_flags;
+HAL_StatusTypeDef last_fault_read_status = HAL_ERROR;
+
+// State of charge measurements
+int32_t pack_current_mA;
+float battery_soc_percent;
+HAL_StatusTypeDef current_read_status = HAL_ERROR;
+
+uint32_t last_soc_update_ms;
+bool previous_current_valid = false;
 
 /* USER CODE END PV */
 
@@ -95,12 +131,204 @@ int main(void)
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
 
+  // Initialize the BMS IC
+  if (BMS_Init(&hi2c1) != HAL_OK)
+    Error_Handler();
+
+  // TODO: configure
+  CANDevice_t this_device = {
+    .powerDomain      = 1,
+    .motorDomain      = 0,
+    .peripheralDomain = 0,
+    .deviceUUID       = 0x01,
+  };
+  if (CANInit(&hfdcan1, &this_device) != HAL_OK)
+    Error_Handler();
+
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  HAL_StatusTypeDef ret;
+  uint32_t last_fault_poll_ms = HAL_GetTick();
+
+  // Initialize SoC measurement timing
+  last_soc_update_ms = HAL_GetTick();
+
   while (1)
   {
+    // Reset watchdog timer
+    ret = WDT_Reset(&hi2c1);
+    if (ret != HAL_OK) Error_Handler();
+
+    uint32_t now_ms = HAL_GetTick();
+
+    const bool report_due = now_ms - last_fault_poll_ms >= 1000U;
+
+    if (report_due) {
+        last_fault_poll_ms = now_ms;
+
+        // Fault diagnostics
+        last_fault_read_status = Read_FT_STS1(&hi2c1, &last_fault_flags);
+
+        if (last_fault_read_status != HAL_OK) {
+            printf("BMS: fault status read failed\r\n");
+        } else if (last_fault_flags.cell_uv) {
+            printf("BMS: cell undervoltage fault\r\n");
+        } else {
+            printf("BMS: no cell undervoltage fault reported\r\n");
+        }
+
+        // Current and SoC diagnostics
+        if (current_read_status == HAL_OK) {
+            printf("BMS: pack current (mA): %ld\r\n",
+                  (long)pack_current_mA);
+
+            if (soc_initialized) {
+                printf("BMS: estimated SoC: %lu%%\r\n",
+                      (unsigned long)battery_soc_percent);
+            } else {
+                printf("BMS: SoC not initialized\r\n");
+            }
+        } else {
+            printf("BMS: current read failed\r\n");
+        }
+    }
+
+    last_scan_status = BMS_ScanCellVoltages(&hi2c1, 100);
+    if (last_scan_status != HAL_OK) {
+      scan_failure_count++;
+
+      current_read_status = last_scan_status;
+      previous_current_valid = false;
+
+      if (report_due) {
+        printf("BMS: cell voltage scan failed\r\n");
+      }
+
+      // Mark every cell sample invalid when the scan fails.
+      for (uint8_t cell = 0; cell < 6; cell++) {
+        voltage_status[cell] = last_scan_status;
+      }
+      HAL_Delay(50);
+      continue;
+    }
+
+    // Read fresh pack current after a successful ADC scan
+    current_read_status =
+        Read_RD_ITOP(&hi2c1, &pack_current_mA);
+
+    uint32_t sample_ms = HAL_GetTick();
+    uint32_t elapsed_ms = sample_ms - last_soc_update_ms;
+
+    if (current_read_status == HAL_OK) {
+        if (soc_initialized &&
+            previous_current_valid &&
+            elapsed_ms <= 500U) {
+
+            SOC_Update(pack_current_mA, elapsed_ms);
+        }
+
+        battery_soc_percent = SOC_Get();
+        previous_current_valid = true;
+    } else {
+        previous_current_valid = false;
+    }
+
+    last_soc_update_ms = sample_ms;
+
+    // Read all six cell voltages
+    for (uint8_t cell = 1; cell <= 6; cell++) {
+      voltage_status[cell - 1] = Read_CellVoltage(&hi2c1, cell, &cell_voltages_mV[cell - 1]);
+      // TODO: error handling
+      if (voltage_status[cell - 1] != HAL_OK) {
+        cell_read_failure_count[cell - 1]++;
+      }
+    }
+
+    if (report_due) {
+      if (current_read_status == HAL_OK) {
+          printf("BMS: pack current (mA): %ld\r\n",
+                (long)pack_current_mA);
+
+          printf("BMS: estimated SoC: %lu%%\r\n",
+                (unsigned long)battery_soc_percent);
+      } else {
+          printf("BMS: current read failed\r\n");
+      }
+
+      printf("BMS: cell voltages (mV): ");
+      for (uint8_t cell = 0; cell < 6; cell++) {
+        if (voltage_status[cell] == HAL_OK) {
+          printf("%lu ", (unsigned long)cell_voltages_mV[cell]);
+        } else {
+          printf(" ERR");
+        }
+      }
+      printf("\r\n");
+    }
+
+    // Compute the average of the cell voltages
+    uint32_t sum_mV = 0;
+    for (uint8_t i = 0; i < 6; i++)
+      sum_mV += cell_voltages_mV[i];
+    float cell_v_avg = (float) sum_mV / (6000.0f);
+
+    // Check that all six cell voltage readings are valid
+    bool all_cells_valid = true;
+
+    for (uint8_t i = 0; i < 6; i++) {
+        if (voltage_status[i] != HAL_OK ||
+            cell_voltages_mV[i] < 3000U ||
+            cell_voltages_mV[i] > 4250U) {
+            all_cells_valid = false;
+            break;
+        }
+    }
+
+    // Initialize SoC once using the average cell voltage
+    // Prototype only: assumes the battery was rested before startup
+    if (!soc_initialized && all_cells_valid &&
+        current_read_status == HAL_OK &&
+        pack_current_mA >= -100 &&
+        pack_current_mA <= 100) {
+
+        uint32_t average_mV = sum_mV / 6U;
+
+        SOC_Init(SOC_EstimateFromVoltage(average_mV));
+
+        battery_soc_percent = SOC_Get();
+        soc_initialized = true;
+
+        last_soc_update_ms = HAL_GetTick();
+        previous_current_valid = false;
+    }
+
+    // Send current stats
+    CANDevice_t jetson = {
+      .deviceUUID = CAN_UUID_JETSON
+    };
+    if (soc_initialized && all_cells_valid &&
+        current_read_status == HAL_OK) {
+
+        float pack_current_A = pack_current_mA / 1000.0f;
+        float soc_normalized = battery_soc_percent / 100.0f;
+
+        CANPacket_t stats_packet = CANPowerPacket_PowerStatus(
+            this_device,
+            jetson,
+            cell_v_avg,
+            pack_current_A,
+            soc_normalized,
+            0
+        );
+
+        CANSend(&hfdcan1, &stats_packet);
+    }
+
+    // Wait 10ms before repeating. Keep the total delay significantly lower than watchdog timeout.
+    HAL_Delay(10);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
