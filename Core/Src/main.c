@@ -130,17 +130,19 @@ int main(void)
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
 
-  // Initialize the BMS IC
+  // Initialize and configure BMS IC
   if (BMS_Init(&hi2c1) != HAL_OK)
     Error_Handler();
 
-  // TODO: configure
+  // Set this board's CAN device ID
   CANDevice_t this_device = {
     .powerDomain      = 1,
     .motorDomain      = 0,
     .peripheralDomain = 0,
-    .deviceUUID       = 0x01,
+    .deviceUUID       = 0x20,
   };
+
+  // Initialize CAN
   if (CANInit(&hfdcan1, &this_device) != HAL_OK)
     Error_Handler();
 
