@@ -56,7 +56,7 @@ HAL_StatusTypeDef Read_Pack_Current(I2C_HandleTypeDef* hi2c, int32_t* current_mA
   if (ret != HAL_OK) return ret;
 
   int16_t data = (int16_t)raw;
-  *current_mA = (int32_t)(((int64_t)data * 100000) / 32768);
+  *current_mA = (int32_t)(((int64_t)data * 100000) / 32768);  // for RSENSE of 1 mOhm
 
   return HAL_OK;
 }
